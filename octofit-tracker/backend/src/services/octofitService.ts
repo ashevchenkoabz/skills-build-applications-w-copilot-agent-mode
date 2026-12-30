@@ -65,16 +65,24 @@ export async function createTeam(input: unknown) {
     throw Object.assign(new Error('Team members must be valid user IDs'), { status: 400 });
   }
 
-  const users = members.length ? await User.find({ _id: { $in: members } }).select('_id') : [];
-  if (users.length !== members.length) {
+  const memberIds = [...new Set(members.map((member) => new Types.ObjectId(member).toString()))];
+  const users = memberIds.length ? await User.find({ _id: { $in: memberIds } }).select('_id team') : [];
+  if (users.length !== memberIds.length) {
     throw Object.assign(new Error('One or more team members were not found'), { status: 404 });
   }
+  if (users.some((user) => user.team)) {
+    throw Object.assign(new Error('One or more team members already belong to a team'), { status: 409 });
+  }
 
-  return Team.create({
+  const team = await Team.create({
     name: name.trim(),
     mascot: mascot.trim(),
     members: users.map(({ _id }) => _id),
   });
+  if (users.length) {
+    await User.updateMany({ _id: { $in: users.map(({ _id }) => _id) } }, { $set: { team: team._id } });
+  }
+  return team;
 }
 
 export async function getLeaderboard() {
